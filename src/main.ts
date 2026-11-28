@@ -248,7 +248,7 @@ function describe(ev: HistoryEvent, entries: Map<string, Entry>): { text: string
   const sign = (k: Kind, c: number) => (k === 'debt' ? '+' : '−') + money(c);
   switch (ev.action) {
     case 'create':
-      return { text: a.kind === 'debt' ? 'added money lent' : 'logged a payment', detail: [dayLabel(a.date), a.note].filter(Boolean).join(' · '), amt: sign(a.kind, a.cents), money: true, struck: false, edit: canEdit };
+      return { text: ev.imported ? (a.kind === 'debt' ? 'imported money lent' : 'imported a payment') : a.kind === 'debt' ? 'added money lent' : 'logged a payment', detail: [dayLabel(a.date), a.note].filter(Boolean).join(' · '), amt: sign(a.kind, a.cents), money: true, struck: false, edit: canEdit };
     case 'edit': {
       const ch: string[] = [];
       if (a.cents !== b.cents) ch.push(`${money(b.cents)} → ${money(a.cents)}`);
@@ -271,10 +271,12 @@ function describe(ev: HistoryEvent, entries: Map<string, Entry>): { text: string
 
 function activityView(entries: Entry[]): string {
   const byId = new Map(entries.map((e) => [e.id, e]));
-  const events = S.data?.history || [];
-  const imported = events.filter((e) => e.action === 'create' && e.imported);
-  const shown = events.filter((e) => !(e.action === 'create' && e.imported));
-  const rows = shown.map((ev) => {
+  // Newest first. Entries saved together (like a Sheet import) share a timestamp,
+  // so within the same moment list them by the entry's own date, newest first.
+  const events = [...(S.data?.history || [])].sort((x, y) =>
+    (y.at?.getTime() ?? Infinity) - (x.at?.getTime() ?? Infinity) ||
+    String(y.after?.date || '').localeCompare(String(x.after?.date || '')));
+  const rows = events.map((ev) => {
     const d = describe(ev, byId);
     const inner = `<span class="dot ${d.money ? 'money' : ''}"></span>
       <span class="body"><span style="font-size:15px;color:var(--ink)"><b style="font-weight:600">${esc(who(ev.by))}</b> ${esc(d.text)}</span>
@@ -288,10 +290,6 @@ function activityView(entries: Entry[]): string {
       ? `<div class="act"><button class="act-btn" data-act="edit" data-arg="${esc(d.edit)}" aria-label="Edit this entry">${inner}</button>${side}</div>`
       : `<div class="act">${inner}${side}</div>`;
   });
-  if (imported.length) {
-    const last = imported[0];
-    rows.push(`<div class="act"><span class="dot"></span><span class="body"><span style="font-size:15px;color:var(--ink)"><b style="font-weight:600">${esc(who(last.by))}</b> imported ${imported.length} entries from the Sheet</span><small>${esc(timeLabel(last.at))}</small></span></div>`);
-  }
   return `<h1>Activity</h1>${rows.length ? rows.join('') : '<p class="empty">Every change either of you makes shows up here.</p>'}`;
 }
 
