@@ -73,12 +73,9 @@ export function reminderPush(s: Summary, today: string): Push | null {
 
 export const NTFY_TOPIC_RE = /^[A-Za-z0-9_-]{16,64}$/;
 
-/**
- * The JSON body for publishing to ntfy.sh (https://docs.ntfy.sh/publish/#publish-as-json).
- * No click link: ntfy would open it as a browser tab rather than the home-screen app,
- * so tapping the alert just opens ntfy and the person opens Payback Plan themselves.
- */
-export function ntfyMessage(push: Push, topic: string, showAmounts: boolean) {
+/** The JSON body for publishing to ntfy.sh (https://docs.ntfy.sh/publish/#publish-as-json). */
+export function ntfyMessage(push: Push, topic: string, showAmounts: boolean, appUrl: string) {
   const text = showAmounts ? { title: push.title, body: push.body } : push.vague;
-  return { topic, title: text.title, message: text.body, tags: ['moneybag'] };
+  const click = appUrl.startsWith('https://') ? appUrl + push.link : undefined;
+  return { topic, title: text.title, message: text.body, tags: ['moneybag'], ...(click ? { click } : {}) };
 }

@@ -53,12 +53,12 @@ describe('members', () => {
 describe('ntfy', () => {
   const p = paymentLoggedPush('Sam', 15000, summarize(sample, '2027-06', '2026-11-28'));
   it('hides amounts and names unless asked', () => {
-    const m = ntfyMessage(p, 'payback-abcdefghijklmnop', false);
-    expect(m).toEqual({ topic: 'payback-abcdefghijklmnop', title: 'New payment logged', message: 'Open Payback Plan to see it.', tags: ['moneybag'] });
+    const m = ntfyMessage(p, 'payback-abcdefghijklmnop', false, 'https://payback-plan.firebaseapp.com');
+    expect(m).toEqual({ topic: 'payback-abcdefghijklmnop', title: 'New payment logged', message: 'Open Payback Plan to see it.', tags: ['moneybag'], click: 'https://payback-plan.firebaseapp.com/' });
     expect(JSON.stringify(m)).not.toMatch(/Sam|\$/);
   });
-  it('shows amounts when switched on, and never adds a click link', () => {
-    const m = ntfyMessage(p, 'payback-abcdefghijklmnop', true);
+  it('shows amounts when switched on, and skips non-https click links', () => {
+    const m = ntfyMessage(p, 'payback-abcdefghijklmnop', true, 'http://localhost:5173');
     expect(m.title).toBe('Sam logged $150.00');
     expect('click' in m).toBe(false);
   });

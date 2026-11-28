@@ -47,7 +47,7 @@ async function sendNtfy(uid: string, push: Push): Promise<void> {
   const res = await fetch('https://ntfy.sh/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(ntfyMessage(push, cfg.topic, !!cfg.showAmounts))
+    body: JSON.stringify(ntfyMessage(push, cfg.topic, !!cfg.showAmounts, APP_URL.value() || ''))
   }).catch((e) => { logger.error('ntfy failed', e); return null; });
   if (res && !res.ok) logger.error('ntfy rejected', { status: res.status, body: await res.text().catch(() => '') });
 }
