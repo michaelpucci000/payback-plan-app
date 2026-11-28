@@ -122,11 +122,12 @@ describe('push tokens', () => {
 
 describe('ntfy settings', () => {
   it('are private to each user and validated', async () => {
-    const ok = { topic: 'payback-abcdefghij123456', showAmounts: false, updatedAt: 1 };
+    const ok = { topic: 'payback-abcdefghij123456', showAmounts: false, enabled: true, updatedAt: 1 };
     await assertSucceeds(setDoc(doc(as(LENDER), `users/${LENDER}/settings/ntfy`), ok));
     await assertFails(getDoc(doc(as(BORROWER), `users/${LENDER}/settings/ntfy`)));
     await assertFails(setDoc(doc(as(BORROWER), `users/${LENDER}/settings/ntfy`), ok));
     await assertFails(setDoc(doc(as(LENDER), `users/${LENDER}/settings/ntfy`), { ...ok, topic: 'short' }));
     await assertFails(setDoc(doc(as(LENDER), `users/${LENDER}/settings/ntfy`), { ...ok, extra: 1 }));
+    await assertFails(setDoc(doc(as(LENDER), `users/${LENDER}/settings/ntfy`), { ...ok, enabled: 'yes' }));
   });
 });

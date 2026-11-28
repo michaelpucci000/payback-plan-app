@@ -42,7 +42,7 @@ async function sendTo(uid: string | null, push: Push): Promise<void> {
 /** Optional alerts through the ntfy app, for phones whose browser can't receive web push. */
 async function sendNtfy(uid: string, push: Push): Promise<void> {
   const cfg = (await db.doc(`users/${uid}/settings/ntfy`).get()).data();
-  if (!cfg || !NTFY_TOPIC_RE.test(String(cfg.topic || ''))) return;
+  if (!cfg || cfg.enabled === false || !NTFY_TOPIC_RE.test(String(cfg.topic || ''))) return;
   if (process.env.FUNCTIONS_EMULATOR === 'true') { logger.info('ntfy skipped in emulator', { uid }); return; }
   const res = await fetch('https://ntfy.sh/', {
     method: 'POST',

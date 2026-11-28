@@ -116,20 +116,27 @@ try {
   await lender.getByRole('button', { name: 'Settings' }).click();
   await lender.getByText('When Sam logs a payment').waitFor();
   await lender.screenshot({ path: `${SHOTS}/settings.png` });
-  // ntfy alerts: set up a private channel, toggle amounts, send a test.
+  // ntfy alerts: set up from the fallback row, then the main switch controls them.
   await lender.getByRole('button', { name: 'Set up' }).click();
+  await lender.getByText('Connect the ntfy app').waitFor();
   const deep = await lender.getByRole('link', { name: 'Open in ntfy' }).getAttribute('href');
   assert.match(deep, /^ntfy:\/\/ntfy\.sh\/payback-[a-z0-9]{16}$/);
   await lender.getByRole('switch', { name: 'Show amounts and names in ntfy alerts' }).click();
   await lender.getByText('Sam logged $150.00').waitFor();
   await lender.waitForTimeout(2000); // let the save reach the server before reloading
   await lender.reload();
-  await lender.getByRole('link', { name: 'Open in ntfy' }).waitFor();
-  assert.equal(await lender.getByRole('link', { name: 'Open in ntfy' }).getAttribute('href'), deep, 'ntfy channel survives a reload');
+  await lender.getByText('On, through the ntfy app').waitFor();
+  await lender.getByText('Not getting alerts?').waitFor();
+  assert.equal(await lender.locator('a[href^="ntfy://"]').getAttribute('href'), deep, 'ntfy channel survives a reload');
   assert.equal(await lender.getByRole('switch', { name: 'Show amounts and names in ntfy alerts' }).getAttribute('aria-checked'), 'true');
-  await lender.getByRole('button', { name: 'Send' }).last().click();
+  await lender.getByRole('button', { name: 'Send' }).click();
   await lender.getByText('Test notification sent').waitFor();
   await lender.screenshot({ path: `${SHOTS}/settings-ntfy.png`, fullPage: true });
+  await lender.getByRole('switch', { name: 'When Sam logs a payment' }).click();
+  await lender.locator('.set-row', { hasText: 'When Sam logs a payment' }).getByText('Off', { exact: true }).waitFor();
+  await lender.getByRole('switch', { name: 'When Sam logs a payment' }).click();
+  await lender.getByText('On, through the ntfy app').waitFor();
+  assert.equal(await lender.locator('a[href^="ntfy://"]').getAttribute('href'), deep, 'same channel after off and on');
   log('ntfy channel set up, saved and test sent');
   await lender.getByRole('button', { name: 'Home' }).click();
   await lender.getByRole('button', { name: 'Add entry' }).click();

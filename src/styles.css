@@ -168,3 +168,9 @@ h2 { margin: 0; font-size: 20px; font-weight: 700; }
 @keyframes up { from { transform: translateY(24px); opacity: .6; } to { transform: none; opacity: 1; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+.help { margin: 4px 0 6px; font-size: 14px; color: var(--muted); }
+.help summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; color: var(--brick); list-style: none; }
+.help summary::-webkit-details-marker { display: none; }
+.help[open] { padding: 0 14px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--rule); }
+.help p { margin: 0 0 10px; }

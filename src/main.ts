@@ -4,7 +4,7 @@ import {
   Entry, Kind, TZ, buildSchedule, dayLabel, isValidDate, money, monthIndex, monthKey, monthLabel, parseCents, summarize, todayIn
 } from '../shared/plan';
 import { joinPlan, sendTestPush, signIn, signOutUser, watchAuth } from './firebase';
-import { Data, HistoryEvent, Member, NtfySettings, Role, addEntry, editEntry, importEntries, newNtfyTopic, removeNtfy, saveNtfy, setDeleted, setEndDate, subscribe, watchNtfy } from './store';
+import { Data, HistoryEvent, Member, NtfySettings, Role, addEntry, editEntry, importEntries, newNtfyTopic, saveNtfy, setDeleted, setEndDate, subscribe, watchNtfy } from './store';
 import { PushStatus, disablePush, enablePush, isIOS, isStandalone, lastPushFailure, listenForeground, pushStatus, registerServiceWorker } from './push';
 import { SheetRow, parseSheetCsv, toCsv } from './csv';
 import { icon } from './icons';
@@ -48,6 +48,8 @@ const S: State = {
 const root = document.getElementById('app')!;
 let unsub: (() => void) | null = null;
 let unsubNtfy: (() => void) | null = null;
+// Opens the ntfy help right after setting up a channel, so the first connection is easy.
+let justSetUpNtfy = false;
 let toastTimer = 0;
 // Animate a sheet or toast only when it first appears, not on every re-render.
 let lastSheet: Sheet | null = null;
@@ -314,15 +316,17 @@ function settingsView(): string {
   const install = !isStandalone ? `<div class="set-row"><span class="t"><b>Install the app</b><span>${isIOS ? 'In Safari or Chrome: Share, then Add to Home Screen' : 'Adds it to your home screen'}</span></span>
       <button class="ghost-btn" data-act="install">${S.installEvent ? 'Install' : 'How'}</button></div>` : '';
   const themes: Theme[] = ['system', 'light', 'dark'];
-  return `<h1>Settings</h1>
-    <section class="set"><h2 class="label">Notifications</h2>
+  const notifications = S.ntfy ? ntfyNotifications(title) : `
       <div class="set-row"><span class="t"><b>${esc(title)}</b><span>${esc(sub[S.push])}</span></span>
         <button class="switch" role="switch" aria-checked="${pushOn}" aria-label="${esc(title)}" data-act="push" ${canToggle ? '' : 'disabled'}><i></i></button></div>
       ${fail ? `<div class="banner" style="margin:0 0 10px;font-size:13px;overflow-wrap:anywhere"><b>Failed at:</b> ${esc(fail.step)}<br><b>Error:</b> ${esc(fail.error)}<br><b>Browser:</b> ${esc(fail.env)}</div>` : ''}
-      ${pushOn ? '<div class="set-row"><span>Send a test notification</span><button class="ghost-btn" data-act="testpush">Send</button></div>' : ''}
+      ${S.push !== 'on' && S.push !== 'checking' ? '<div class="set-row"><span class="t"><b>Use the ntfy app instead</b><span>A free app that shows the alerts when this browser can&#39;t.</span></span><button class="ghost-btn" data-act="ntfy-setup">Set up</button></div>' : ''}
+      ${pushOn ? '<div class="set-row"><span>Send a test notification</span><button class="ghost-btn" data-act="testpush">Send</button></div>' : ''}`;
+  return `<h1>Settings</h1>
+    <section class="set"><h2 class="label">Notifications</h2>
+      ${notifications}
       ${install}
     </section>
-    ${ntfySection()}
     <section class="set"><h2 class="label">Appearance</h2>
       <div class="seg" role="group" aria-label="Appearance">${themes.map((t) => `<button aria-pressed="${S.theme === t}" data-act="theme" data-arg="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
     </section>
@@ -339,28 +343,25 @@ function settingsView(): string {
     </section>`;
 }
 
-function ntfySection(): string {
-  const n = S.ntfy;
-  if (!n) {
-    return `<section class="set"><h2 class="label">Alerts with the ntfy app</h2>
-      <div class="set-row"><span class="t"><b>Use the ntfy app instead</b><span>For phones whose browser can't show notifications. Free app, private channel.</span></span>
-        <button class="ghost-btn" data-act="ntfy-setup">Set up</button></div>
-    </section>`;
-  }
-  const deep = `ntfy://ntfy.sh/${n.topic}`;
-  return `<section class="set"><h2 class="label">Alerts with the ntfy app</h2>
-    <div class="set-row"><span class="t"><b>1. Install ntfy</b><span>Free, from the Play Store or F-Droid</span></span>
-      <a class="ghost-btn" style="display:inline-grid;place-items:center;text-decoration:none;color:inherit" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Get it</a></div>
-    <div class="set-row"><span class="t"><b>2. Add your private channel</b><span>Or in ntfy tap +, paste <span class="num" style="color:var(--ink)">${esc(n.topic)}</span>, then Subscribe</span></span>
-      <span style="display:flex;flex-direction:column;gap:6px">
-        <a class="ghost-btn" style="display:inline-grid;place-items:center;text-decoration:none;color:inherit" href="${esc(deep)}">Open in ntfy</a>
+/** Notifications for someone using the ntfy app: one switch, plus help only if alerts stop arriving. */
+function ntfyNotifications(title: string): string {
+  const n = S.ntfy!;
+  const help = `<details class="help" ${justSetUpNtfy ? 'open' : ''}>
+      <summary>${justSetUpNtfy ? 'Connect the ntfy app' : 'Not getting alerts?'}</summary>
+      <p>In the ntfy app, make sure you're subscribed to this channel. Tap <b>Open in ntfy</b>, or tap + in ntfy and paste the channel name.</p>
+      <p class="num" style="color:var(--ink);overflow-wrap:anywhere">${esc(n.topic)}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="ghost-btn" style="display:inline-grid;place-items:center;text-decoration:none;color:inherit" href="${esc(`ntfy://ntfy.sh/${n.topic}`)}">Open in ntfy</a>
         <button class="ghost-btn" data-act="ntfy-copy">Copy</button>
-      </span></div>
-    <div class="set-row"><span class="t"><b>Show amounts and names</b><span>${n.showAmounts ? 'e.g. "Sam logged $150.00 · $2,340.00 left"' : 'Off: alerts just say "New payment logged"'}</span></span>
+        <a class="ghost-btn" style="display:inline-grid;place-items:center;text-decoration:none;color:inherit" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Get ntfy</a>
+      </div>
+    </details>`;
+  return `<div class="set-row"><span class="t"><b>${esc(title)}</b><span>${n.enabled ? 'On, through the ntfy app' : 'Off'}</span></span>
+      <button class="switch" role="switch" aria-checked="${n.enabled}" aria-label="${esc(title)}" data-act="ntfy-toggle"><i></i></button></div>
+    ${n.enabled ? `<div class="set-row"><span class="t"><b>Show amounts and names</b><span>${n.showAmounts ? 'e.g. &quot;Sam logged $150.00 · $2,340.00 left&quot;' : 'Off: alerts just say &quot;New payment logged&quot;'}</span></span>
       <button class="switch" role="switch" aria-checked="${n.showAmounts}" aria-label="Show amounts and names in ntfy alerts" data-act="ntfy-amounts"><i></i></button></div>
-    <div class="set-row"><span>3. Send a test alert</span><button class="ghost-btn" data-act="testpush">Send</button></div>
-    <button class="text-btn" data-act="ntfy-off" style="min-height:44px">Turn off ntfy alerts</button>
-  </section>`;
+    <div class="set-row"><span>Send a test notification</span><button class="ghost-btn" data-act="testpush">Send</button></div>
+    ${help}` : ''}`;
 }
 
 function tabsView(): string {
@@ -586,7 +587,8 @@ root.addEventListener('click', (ev) => {
     case 'savepayoff': savePayoff(); break;
     case 'push': togglePush(); break;
     case 'ntfy-setup': {
-      const n = { topic: newNtfyTopic(), showAmounts: false };
+      const n = { topic: newNtfyTopic(), showAmounts: false, enabled: true };
+      justSetUpNtfy = true;
       S.ntfy = n; render();
       saveNtfy(uid(), n).catch(saveFailed);
       break;
@@ -597,8 +599,13 @@ root.addEventListener('click', (ev) => {
     case 'ntfy-copy':
       if (S.ntfy) navigator.clipboard?.writeText(S.ntfy.topic).then(() => flash('Channel copied'), () => flash('Copy failed. Select the channel name instead.'));
       break;
-    case 'ntfy-off':
-      S.ntfy = null; render(); removeNtfy(uid()).catch(saveFailed); flash('ntfy alerts turned off');
+    case 'ntfy-toggle':
+      if (S.ntfy) {
+        const n = { ...S.ntfy, enabled: !S.ntfy.enabled };
+        justSetUpNtfy = false;
+        S.ntfy = n; render(); saveNtfy(uid(), n).catch(saveFailed);
+        flash(n.enabled ? 'Notifications on' : 'Notifications off');
+      }
       break;
     case 'testpush': sendTestPush().then(() => flash('Test notification sent')).catch(() => flash('Could not send a test right now.')); break;
     case 'install':

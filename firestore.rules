@@ -65,10 +65,11 @@ service cloud.firestore {
     match /users/{uid}/settings/ntfy {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['topic', 'showAmounts', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['topic', 'showAmounts', 'enabled', 'updatedAt'])
         && request.resource.data.topic is string
         && request.resource.data.topic.matches('^[A-Za-z0-9_-]{16,64}$')
-        && request.resource.data.showAmounts is bool;
+        && request.resource.data.showAmounts is bool
+        && (!('enabled' in request.resource.data) || request.resource.data.enabled is bool);
     }
 
     match /users/{uid}/tokens/{token} {

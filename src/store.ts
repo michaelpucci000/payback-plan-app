@@ -115,12 +115,12 @@ export async function importEntries(uid: string, rows: { sheetId: string; kind: 
 
 // ---------- ntfy alerts (per person, private) ----------
 
-export interface NtfySettings { topic: string; showAmounts: boolean }
+export interface NtfySettings { topic: string; showAmounts: boolean; enabled: boolean }
 
 export function watchNtfy(uid: string, cb: (n: NtfySettings | null) => void): () => void {
   return onSnapshot(doc(db, `users/${uid}/settings/ntfy`), (s) => {
     const v = s.data();
-    cb(v ? { topic: String(v.topic), showAmounts: !!v.showAmounts } : null);
+    cb(v ? { topic: String(v.topic), showAmounts: !!v.showAmounts, enabled: v.enabled !== false } : null);
   }, () => cb(null));
 }
 
@@ -130,7 +130,7 @@ export function newNtfyTopic(): string {
 }
 
 export function saveNtfy(uid: string, n: NtfySettings) {
-  return setDoc(doc(db, `users/${uid}/settings/ntfy`), { topic: n.topic, showAmounts: n.showAmounts, updatedAt: Date.now() });
+  return setDoc(doc(db, `users/${uid}/settings/ntfy`), { topic: n.topic, showAmounts: n.showAmounts, enabled: n.enabled, updatedAt: Date.now() });
 }
 
 export function removeNtfy(uid: string) {
