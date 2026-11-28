@@ -41,7 +41,7 @@ try {
   await stranger.context().close();
 
   // Lender signs in first and sets up the loan.
-  const lender = await person('iPhone 14', 'lender@example.com', 'Alex Lender');
+  const lender = await person('Galaxy S9+', 'lender@example.com', 'Alex Lender');
   await lender.getByText('Still owed').waitFor();
   await lender.getByRole('button', { name: 'Add entry' }).click();
   await lender.getByRole('button', { name: 'Money lent', exact: true }).click();
@@ -63,6 +63,13 @@ try {
   await lender.getByRole('button', { name: 'Settings' }).click();
   await lender.getByText('When she logs a payment').waitFor();
   log('settings copy before she joins');
+  // iPhones use normal notifications, so they never see the ntfy option.
+  const iphone = await person('iPhone 14', 'borrower@example.com', 'Sam Borrower');
+  await iphone.getByRole('button', { name: 'Settings' }).click();
+  await iphone.getByText('Month-end reminder').waitFor();
+  assert.equal(await iphone.getByText('Use the ntfy app instead').count(), 0, 'no ntfy option on iPhone');
+  await iphone.context().close();
+  log('iPhone has no ntfy option');
 
   // Borrower joins on Android in dark mode and sees it live.
   const borrower = await person('Pixel 7', 'borrower@example.com', 'Sam Borrower', 'dark');

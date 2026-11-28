@@ -320,7 +320,7 @@ function settingsView(): string {
       <div class="set-row"><span class="t"><b>${esc(title)}</b><span>${esc(sub[S.push])}</span></span>
         <button class="switch" role="switch" aria-checked="${pushOn}" aria-label="${esc(title)}" data-act="push" ${canToggle ? '' : 'disabled'}><i></i></button></div>
       ${fail ? `<div class="banner" style="margin:0 0 10px;font-size:13px;overflow-wrap:anywhere"><b>Failed at:</b> ${esc(fail.step)}<br><b>Error:</b> ${esc(fail.error)}<br><b>Browser:</b> ${esc(fail.env)}</div>` : ''}
-      ${S.push !== 'on' && S.push !== 'checking' ? '<div class="set-row"><span class="t"><b>Use the ntfy app instead</b><span>A free app that shows the alerts when this browser can&#39;t.</span></span><button class="ghost-btn" data-act="ntfy-setup">Set up</button></div>' : ''}
+      ${!isIOS && S.push !== 'on' && S.push !== 'checking' ? '<div class="set-row"><span class="t"><b>Use the ntfy app instead</b><span>A free app that shows the alerts when this browser can&#39;t.</span></span><button class="ghost-btn" data-act="ntfy-setup">Set up</button></div>' : ''}
       ${pushOn ? '<div class="set-row"><span>Send a test notification</span><button class="ghost-btn" data-act="testpush">Send</button></div>' : ''}`;
   return `<h1>Settings</h1>
     <section class="set"><h2 class="label">Notifications</h2>
