@@ -38,20 +38,26 @@ export function firstName(name: string | undefined, fallback: string): string {
   return n || fallback;
 }
 
-export interface Push { title: string; body: string; link: string }
+export interface Push {
+  title: string;
+  body: string;
+  link: string;
+  /** Wording without amounts or names, for channels outside the app (ntfy) when amounts are hidden. */
+  vague: { title: string; body: string };
+}
 
 export function paymentLoggedPush(byName: string, cents: number, s: Summary): Push {
   let body: string;
   if (s.status === 'paidOff') body = 'That pays it off.';
   else if (s.status === 'active') body = `${money(Math.max(0, s.balance))} left. ` + (s.met ? 'Goal met for this month.' : `${money(s.leftThisMonth)} to go this month.`);
   else body = `${money(Math.max(0, s.balance))} left.`;
-  return { title: `${byName} logged ${money(cents)}`, body, link: '/' };
+  return { title: `${byName} logged ${money(cents)}`, body, link: '/', vague: { title: 'New payment logged', body: 'Open Payback Plan to see it.' } };
 }
 
 export function endDateChangedPush(byName: string, before: string | undefined, after: string): Push {
   const to = monthLabel(monthIndex(after), 'long');
   const body = before ? `Moved from ${monthLabel(monthIndex(before), 'long')} to ${to}.` : `Set to ${to}.`;
-  return { title: `${byName} changed the payoff date`, body, link: '/schedule' };
+  return { title: `${byName} changed the payoff date`, body, link: '/schedule', vague: { title: 'Payoff date changed', body: 'Open Payback Plan to see the new schedule.' } };
 }
 
 export function reminderPush(s: Summary, today: string): Push | null {
@@ -60,6 +66,16 @@ export function reminderPush(s: Summary, today: string): Push | null {
   return {
     title: `${money(s.leftThisMonth)} to go this month`,
     body: `This month's goal is ${money(s.target)}. Anything in by ${lastDay} keeps the plan on track.`,
-    link: '/'
+    link: '/',
+    vague: { title: 'Payment reminder', body: 'This month\'s goal isn\'t met yet. Open Payback Plan for details.' }
   };
+}
+
+export const NTFY_TOPIC_RE = /^[A-Za-z0-9_-]{16,64}$/;
+
+/** The JSON body for publishing to ntfy.sh (https://docs.ntfy.sh/publish/#publish-as-json). */
+export function ntfyMessage(push: Push, topic: string, showAmounts: boolean, appUrl: string) {
+  const text = showAmounts ? { title: push.title, body: push.body } : push.vague;
+  const click = appUrl.startsWith('https://') ? appUrl + push.link : undefined;
+  return { topic, title: text.title, message: text.body, tags: ['moneybag'], ...(click ? { click } : {}) };
 }

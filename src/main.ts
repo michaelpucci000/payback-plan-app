@@ -4,7 +4,7 @@ import {
   Entry, Kind, TZ, buildSchedule, dayLabel, isValidDate, money, monthIndex, monthKey, monthLabel, parseCents, summarize, todayIn
 } from '../shared/plan';
 import { joinPlan, sendTestPush, signIn, signOutUser, watchAuth } from './firebase';
-import { Data, HistoryEvent, Member, Role, addEntry, editEntry, importEntries, setDeleted, setEndDate, subscribe } from './store';
+import { Data, HistoryEvent, Member, NtfySettings, Role, addEntry, editEntry, importEntries, newNtfyTopic, removeNtfy, saveNtfy, setDeleted, setEndDate, subscribe, watchNtfy } from './store';
 import { PushStatus, disablePush, enablePush, isIOS, isStandalone, lastPushFailure, listenForeground, pushStatus, registerServiceWorker } from './push';
 import { SheetRow, parseSheetCsv, toCsv } from './csv';
 import { icon } from './icons';
@@ -29,6 +29,7 @@ interface State {
   theme: Theme;
   push: PushStatus;
   installEvent: any;
+  ntfy: NtfySettings | null;
 }
 
 const TABS: Tab[] = ['home', 'schedule', 'activity', 'settings'];
@@ -41,11 +42,12 @@ const loadTheme = (): Theme => { try { return (localStorage.getItem('payback.the
 
 const S: State = {
   phase: 'loading', user: null, error: '', data: null, tab: tabFromPath(), sheet: null, toast: '',
-  theme: loadTheme(), push: 'checking', installEvent: null
+  theme: loadTheme(), push: 'checking', installEvent: null, ntfy: null
 };
 
 const root = document.getElementById('app')!;
 let unsub: (() => void) | null = null;
+let unsubNtfy: (() => void) | null = null;
 let toastTimer = 0;
 // Animate a sheet or toast only when it first appears, not on every re-render.
 let lastSheet: Sheet | null = null;
@@ -320,6 +322,7 @@ function settingsView(): string {
       ${pushOn ? '<div class="set-row"><span>Send a test notification</span><button class="ghost-btn" data-act="testpush">Send</button></div>' : ''}
       ${install}
     </section>
+    ${ntfySection()}
     <section class="set"><h2 class="label">Appearance</h2>
       <div class="seg" role="group" aria-label="Appearance">${themes.map((t) => `<button aria-pressed="${S.theme === t}" data-act="theme" data-arg="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</div>
     </section>
@@ -334,6 +337,30 @@ function settingsView(): string {
       <button class="wide-btn" data-act="export">Export as CSV</button>
       <button class="text-btn" data-act="signout">Sign out</button>
     </section>`;
+}
+
+function ntfySection(): string {
+  const n = S.ntfy;
+  if (!n) {
+    return `<section class="set"><h2 class="label">Alerts with the ntfy app</h2>
+      <div class="set-row"><span class="t"><b>Use the ntfy app instead</b><span>For phones whose browser can't show notifications. Free app, private channel.</span></span>
+        <button class="ghost-btn" data-act="ntfy-setup">Set up</button></div>
+    </section>`;
+  }
+  const deep = `ntfy://ntfy.sh/${n.topic}`;
+  return `<section class="set"><h2 class="label">Alerts with the ntfy app</h2>
+    <div class="set-row"><span class="t"><b>1. Install ntfy</b><span>Free, from the Play Store or F-Droid</span></span>
+      <a class="ghost-btn" style="display:inline-grid;place-items:center;text-decoration:none;color:inherit" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener">Get it</a></div>
+    <div class="set-row"><span class="t"><b>2. Add your private channel</b><span>Or in ntfy tap +, paste <span class="num" style="color:var(--ink)">${esc(n.topic)}</span>, then Subscribe</span></span>
+      <span style="display:flex;flex-direction:column;gap:6px">
+        <a class="ghost-btn" style="display:inline-grid;place-items:center;text-decoration:none;color:inherit" href="${esc(deep)}">Open in ntfy</a>
+        <button class="ghost-btn" data-act="ntfy-copy">Copy</button>
+      </span></div>
+    <div class="set-row"><span class="t"><b>Show amounts and names</b><span>${n.showAmounts ? 'e.g. "Sam logged $150.00 · $2,340.00 left"' : 'Off: alerts just say "New payment logged"'}</span></span>
+      <button class="switch" role="switch" aria-checked="${n.showAmounts}" aria-label="Show amounts and names in ntfy alerts" data-act="ntfy-amounts"><i></i></button></div>
+    <div class="set-row"><span>3. Send a test alert</span><button class="ghost-btn" data-act="testpush">Send</button></div>
+    <button class="text-btn" data-act="ntfy-off" style="min-height:44px">Turn off ntfy alerts</button>
+  </section>`;
 }
 
 function tabsView(): string {
@@ -558,6 +585,21 @@ root.addEventListener('click', (ev) => {
     }
     case 'savepayoff': savePayoff(); break;
     case 'push': togglePush(); break;
+    case 'ntfy-setup': {
+      const n = { topic: newNtfyTopic(), showAmounts: false };
+      S.ntfy = n; render();
+      saveNtfy(uid(), n).catch(saveFailed);
+      break;
+    }
+    case 'ntfy-amounts':
+      if (S.ntfy) { const n = { ...S.ntfy, showAmounts: !S.ntfy.showAmounts }; S.ntfy = n; render(); saveNtfy(uid(), n).catch(saveFailed); }
+      break;
+    case 'ntfy-copy':
+      if (S.ntfy) navigator.clipboard?.writeText(S.ntfy.topic).then(() => flash('Channel copied'), () => flash('Copy failed. Select the channel name instead.'));
+      break;
+    case 'ntfy-off':
+      S.ntfy = null; render(); removeNtfy(uid()).catch(saveFailed); flash('ntfy alerts turned off');
+      break;
     case 'testpush': sendTestPush().then(() => flash('Test notification sent')).catch(() => flash('Could not send a test right now.')); break;
     case 'install':
       if (S.installEvent) { S.installEvent.prompt(); S.installEvent = null; render(); }
@@ -610,6 +652,7 @@ setInterval(() => { if (S.phase === 'ready' && !S.sheet) render(); }, 60_000);
 async function onUser(u: User | null) {
   S.user = u;
   unsub?.(); unsub = null;
+  unsubNtfy?.(); unsubNtfy = null; S.ntfy = null;
   if (!u) { S.phase = S.phase === 'denied' ? 'denied' : 'signedOut'; S.data = null; render(); return; }
   S.phase = 'joining'; render();
   try {
@@ -624,6 +667,7 @@ async function onUser(u: User | null) {
   }
   S.phase = 'ready';
   unsub = subscribe((d) => { S.data = d; render(); });
+  unsubNtfy = watchNtfy(u.uid, (n) => { S.ntfy = n; render(); });
   S.push = await pushStatus();
   render();
 }

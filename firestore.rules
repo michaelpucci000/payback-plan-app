@@ -61,6 +61,16 @@ service cloud.firestore {
       }
     }
 
+    // Optional ntfy alerts. Only the owner can see their channel name; Cloud Functions read it to send.
+    match /users/{uid}/settings/ntfy {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['topic', 'showAmounts', 'updatedAt'])
+        && request.resource.data.topic is string
+        && request.resource.data.topic.matches('^[A-Za-z0-9_-]{16,64}$')
+        && request.resource.data.showAmounts is bool;
+    }
+
     match /users/{uid}/tokens/{token} {
       allow read, delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid

@@ -103,7 +103,7 @@ h2 { margin: 0; font-size: 20px; font-weight: 700; }
 .payoff { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--rule); margin-bottom: 12px; }
 .payoff b { display: block; font-size: 18px; font-weight: 700; }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--rule); background: var(--bg); font-size: 14px; font-weight: 600; }
-.ghost-btn { min-height: 44px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--rule); background: var(--surface); font-size: 14px; font-weight: 600; }
+.ghost-btn { white-space: nowrap; min-height: 44px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--rule); background: var(--surface); font-size: 14px; font-weight: 600; }
 
 .act { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--rule); }
 .act .dot { width: 8px; height: 8px; margin-top: 7px; flex: none; border-radius: 99px; background: var(--muted); }

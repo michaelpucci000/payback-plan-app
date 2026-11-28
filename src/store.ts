@@ -1,5 +1,5 @@
 import {
-  Timestamp, collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, writeBatch, addDoc, limit
+  Timestamp, collection, doc, onSnapshot, orderBy, query, serverTimestamp, updateDoc, writeBatch, addDoc, limit, setDoc, deleteDoc
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { Entry, Kind } from '../shared/plan';
@@ -111,4 +111,28 @@ export async function importEntries(uid: string, rows: { sheetId: string; kind: 
     }
     await batch.commit();
   }
+}
+
+// ---------- ntfy alerts (per person, private) ----------
+
+export interface NtfySettings { topic: string; showAmounts: boolean }
+
+export function watchNtfy(uid: string, cb: (n: NtfySettings | null) => void): () => void {
+  return onSnapshot(doc(db, `users/${uid}/settings/ntfy`), (s) => {
+    const v = s.data();
+    cb(v ? { topic: String(v.topic), showAmounts: !!v.showAmounts } : null);
+  }, () => cb(null));
+}
+
+export function newNtfyTopic(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return 'payback-' + Array.from(bytes, (b) => 'abcdefghijkmnopqrstuvwxyz23456789'[b % 33]).join('');
+}
+
+export function saveNtfy(uid: string, n: NtfySettings) {
+  return setDoc(doc(db, `users/${uid}/settings/ntfy`), { topic: n.topic, showAmounts: n.showAmounts, updatedAt: Date.now() });
+}
+
+export function removeNtfy(uid: string) {
+  return deleteDoc(doc(db, `users/${uid}/settings/ntfy`));
 }

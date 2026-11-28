@@ -116,6 +116,21 @@ try {
   await lender.getByRole('button', { name: 'Settings' }).click();
   await lender.getByText('When Sam logs a payment').waitFor();
   await lender.screenshot({ path: `${SHOTS}/settings.png` });
+  // ntfy alerts: set up a private channel, toggle amounts, send a test.
+  await lender.getByRole('button', { name: 'Set up' }).click();
+  const deep = await lender.getByRole('link', { name: 'Open in ntfy' }).getAttribute('href');
+  assert.match(deep, /^ntfy:\/\/ntfy\.sh\/payback-[a-z0-9]{16}$/);
+  await lender.getByRole('switch', { name: 'Show amounts and names in ntfy alerts' }).click();
+  await lender.getByText('Sam logged $150.00').waitFor();
+  await lender.waitForTimeout(2000); // let the save reach the server before reloading
+  await lender.reload();
+  await lender.getByRole('link', { name: 'Open in ntfy' }).waitFor();
+  assert.equal(await lender.getByRole('link', { name: 'Open in ntfy' }).getAttribute('href'), deep, 'ntfy channel survives a reload');
+  assert.equal(await lender.getByRole('switch', { name: 'Show amounts and names in ntfy alerts' }).getAttribute('aria-checked'), 'true');
+  await lender.getByRole('button', { name: 'Send' }).last().click();
+  await lender.getByText('Test notification sent').waitFor();
+  await lender.screenshot({ path: `${SHOTS}/settings-ntfy.png`, fullPage: true });
+  log('ntfy channel set up, saved and test sent');
   await lender.getByRole('button', { name: 'Home' }).click();
   await lender.getByRole('button', { name: 'Add entry' }).click();
   await typeAmount(lender, '92.5');

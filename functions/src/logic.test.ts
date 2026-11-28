@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, endDateChangedPush, paymentLoggedPush, reminderPush, roleUid, otherMember, firstName } from './logic';
+import { classify, endDateChangedPush, ntfyMessage, NTFY_TOPIC_RE, paymentLoggedPush, reminderPush, roleUid, otherMember, firstName } from './logic';
 import { summarize, Entry } from './plan';
 
 const base = { kind: 'payment' as const, cents: 15000, date: '2026-11-20', note: 'Venmo', deleted: false };
@@ -47,5 +47,24 @@ describe('members', () => {
     expect(otherMember(m, 'u2')).toBe('u1');
     expect(firstName('Jamie Lee Smith', 'X')).toBe('Jamie');
     expect(firstName('', 'X')).toBe('X');
+  });
+});
+
+describe('ntfy', () => {
+  const p = paymentLoggedPush('Sam', 15000, summarize(sample, '2027-06', '2026-11-28'));
+  it('hides amounts and names unless asked', () => {
+    const m = ntfyMessage(p, 'payback-abcdefghijklmnop', false, 'https://payback-plan.firebaseapp.com');
+    expect(m).toEqual({ topic: 'payback-abcdefghijklmnop', title: 'New payment logged', message: 'Open Payback Plan to see it.', tags: ['moneybag'], click: 'https://payback-plan.firebaseapp.com/' });
+    expect(JSON.stringify(m)).not.toMatch(/Sam|\$/);
+  });
+  it('shows amounts when switched on, and skips non-https click links', () => {
+    const m = ntfyMessage(p, 'payback-abcdefghijklmnop', true, 'http://localhost:5173');
+    expect(m.title).toBe('Sam logged $150.00');
+    expect('click' in m).toBe(false);
+  });
+  it('only accepts long random-looking topics', () => {
+    expect(NTFY_TOPIC_RE.test('payback-7f3k9q2m8xw1')).toBe(true);
+    expect(NTFY_TOPIC_RE.test('short')).toBe(false);
+    expect(NTFY_TOPIC_RE.test('has spaces in it here')).toBe(false);
   });
 });

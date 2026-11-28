@@ -9,7 +9,7 @@ import { defineString } from 'firebase-functions/params';
 import * as logger from 'firebase-functions/logger';
 import { Entry, TZ, isReminderDay, summarize, todayIn } from './plan';
 import {
-  EntryData, Members, Push, classify, endDateChangedPush, firstName, otherMember, paymentLoggedPush, pick, reminderPush, roleUid
+  EntryData, Members, NTFY_TOPIC_RE, Push, classify, ntfyMessage, endDateChangedPush, firstName, otherMember, paymentLoggedPush, pick, reminderPush, roleUid
 } from './logic';
 
 initializeApp();
@@ -36,6 +36,23 @@ async function loadEntries(): Promise<Entry[]> {
 
 async function sendTo(uid: string | null, push: Push): Promise<void> {
   if (!uid) return;
+  await Promise.all([sendWebPush(uid, push), sendNtfy(uid, push)]);
+}
+
+/** Optional alerts through the ntfy app, for phones whose browser can't receive web push. */
+async function sendNtfy(uid: string, push: Push): Promise<void> {
+  const cfg = (await db.doc(`users/${uid}/settings/ntfy`).get()).data();
+  if (!cfg || !NTFY_TOPIC_RE.test(String(cfg.topic || ''))) return;
+  if (process.env.FUNCTIONS_EMULATOR === 'true') { logger.info('ntfy skipped in emulator', { uid }); return; }
+  const res = await fetch('https://ntfy.sh/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(ntfyMessage(push, cfg.topic, !!cfg.showAmounts, APP_URL.value() || ''))
+  }).catch((e) => { logger.error('ntfy failed', e); return null; });
+  if (res && !res.ok) logger.error('ntfy rejected', { status: res.status, body: await res.text().catch(() => '') });
+}
+
+async function sendWebPush(uid: string, push: Push): Promise<void> {
   const tokensSnap = await db.collection(`users/${uid}/tokens`).get();
   const tokens = tokensSnap.docs.map((d) => d.id);
   if (!tokens.length) return;
@@ -127,6 +144,6 @@ export const sendTest = onCall(async (req) => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in first.');
   const { members } = await loadPlan();
   if (!members[req.auth.uid]) throw new HttpsError('permission-denied', 'Not a member.');
-  await sendTo(req.auth.uid, { title: 'Notifications are on', body: 'This is how Payback Plan will reach you.', link: '/settings' });
+  await sendTo(req.auth.uid, { title: 'Notifications are on', body: 'This is how Payback Plan will reach you.', link: '/settings', vague: { title: 'Notifications are on', body: 'This is how Payback Plan will reach you.' } });
   return { ok: true };
 });
