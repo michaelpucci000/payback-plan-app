@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -26,7 +27,7 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FIREBASE_PROJECT_ID != ''
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && vars.FIREBASE_PROJECT_ID != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,11 +45,29 @@ jobs:
           printf '%s\n' "$WEB_CONFIG" > .env.production
           printf 'LENDER_EMAIL=%s\nBORROWER_EMAIL=%s\nAPP_URL=https://%s.firebaseapp.com\n' "$LENDER_EMAIL" "$BORROWER_EMAIL" "$PROJECT" > "functions/.env.$PROJECT"
       - run: npm run build
-      - name: Deploy hosting, rules and functions
+      - name: Sign in to Google Cloud with the deploy key
         env:
           GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
         run: |
           printf '%s' "$GOOGLE_APPLICATION_CREDENTIALS_JSON" > "$RUNNER_TEMP/sa.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx firebase deploy --project "$PROJECT" --only hosting,firestore,functions --non-interactive --force
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+      - name: Make sure the Hosting site exists
+        env: { PROJECT: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        run: npx firebase hosting:sites:get "$PROJECT" --project "$PROJECT" --non-interactive || npx firebase hosting:sites:create "$PROJECT" --project "$PROJECT" --non-interactive
+      - name: Deploy security rules
+        env: { PROJECT: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        run: npx firebase deploy --project "$PROJECT" --only firestore --non-interactive
+      - name: Deploy the app
+        env: { PROJECT: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        run: npx firebase deploy --project "$PROJECT" --only hosting --non-interactive
+      - name: Deploy Cloud Functions
+        env: { PROJECT: "${{ vars.FIREBASE_PROJECT_ID }}" }
+        # A project's first deploy of Firestore-triggered functions often fails while Google
+        # finishes setting up its event service accounts. Wait and try once more.
+        run: |
+          npx firebase deploy --project "$PROJECT" --only functions --non-interactive --force || {
+            echo "First functions deploy failed; retrying in 90 seconds"; sleep 90;
+            npx firebase deploy --project "$PROJECT" --only functions --non-interactive --force; }
+      - name: Clean up the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
