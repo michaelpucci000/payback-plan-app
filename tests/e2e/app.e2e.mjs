@@ -60,6 +60,9 @@ try {
   await lender.getByText('Paid off by').first().waitFor();
   await lender.locator('.payoff b', { hasText: 'June 2027' }).waitFor();
   log('payoff set to June 2027');
+  await lender.getByRole('button', { name: 'Settings' }).click();
+  await lender.getByText('When she logs a payment').waitFor();
+  log('settings copy before she joins');
 
   // Borrower joins on Android in dark mode and sees it live.
   const borrower = await person('Pixel 7', 'borrower@example.com', 'Sam Borrower', 'dark');
@@ -111,6 +114,7 @@ try {
   await lender.getByRole('button', { name: 'Schedule' }).click();
   await lender.screenshot({ path: `${SHOTS}/schedule.png` });
   await lender.getByRole('button', { name: 'Settings' }).click();
+  await lender.getByText('When Sam logs a payment').waitFor();
   await lender.screenshot({ path: `${SHOTS}/settings.png` });
   await lender.getByRole('button', { name: 'Home' }).click();
   await lender.getByRole('button', { name: 'Add entry' }).click();

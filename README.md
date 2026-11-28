@@ -67,7 +67,7 @@ function doGet() {
 
 ## Install on the phones
 
-- Android (Chrome): open the link, then the ⋮ menu, **Install app**.
-- iPhone (Safari): open the link, Share, **Add to Home Screen**. iPhone only allows notifications for apps added this way.
+- Android: open the link, then the browser menu, **Install app** or **Add to Home screen**. Notifications need a browser with a working push service. If turning them on fails, Settings shows the step and error.
+- iPhone (Safari or Chrome): open the link, Share, **Add to Home Screen**. iPhone only allows notifications for apps added this way.
 
 Then Settings, turn on notifications, and use **Send a test notification**.

@@ -2,7 +2,40 @@ import { deleteToken, getMessaging, getToken, isSupported, onMessage } from 'fir
 import { deleteDoc, doc, setDoc } from 'firebase/firestore';
 import { app, db, firebaseConfig, useEmulators, vapidKey } from './firebase';
 
-export type PushStatus = 'checking' | 'unsupported' | 'needs-install' | 'blocked' | 'on' | 'off';
+export type PushStatus = 'checking' | 'unsupported' | 'needs-install' | 'blocked' | 'on' | 'off' | 'push-failed';
+
+/** What went wrong while turning notifications on, shown in Settings so a screenshot is enough to diagnose. */
+export interface PushFailure { step: string; error: string; env: string }
+export let lastPushFailure: PushFailure | null = null;
+
+function browserName(): string {
+  const ua = navigator.userAgent;
+  const m = /(Firefox|FxiOS|SamsungBrowser|EdgA?|OPR|CriOS|Chrome|Version)\/([\d.]+)/.exec(ua);
+  const name = m ? (m[1] === 'Version' ? 'Safari' : m[1]) : 'Unknown';
+  return `${name} ${m ? m[2].split('.')[0] : ''}`.trim();
+}
+
+export function pushEnvironment(reg?: ServiceWorkerRegistration | null): string {
+  const sw = reg?.active ? reg.active.state : 'serviceWorker' in navigator ? 'no active worker' : 'no SW support';
+  return [
+    browserName(),
+    isStandalone ? 'installed' : 'in browser tab',
+    `permission ${'Notification' in window ? Notification.permission : 'n/a'}`,
+    'PushManager' in window ? 'PushManager yes' : 'PushManager no',
+    `SW ${sw}`
+  ].join(' · ');
+}
+
+const errText = (e: unknown) => {
+  const err = e as { name?: string; code?: string; message?: string };
+  return [err?.code || err?.name, err?.message].filter(Boolean).join(': ').slice(0, 220) || String(e);
+};
+
+function urlBase64ToBytes(b64: string): Uint8Array {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
 
 const TOKEN_KEY = 'payback.pushToken';
 
@@ -36,17 +69,42 @@ export async function pushStatus(): Promise<PushStatus> {
 }
 
 export async function enablePush(uid: string): Promise<PushStatus> {
+  lastPushFailure = null;
   if (!(await supported())) return 'unsupported';
-  const perm = await Notification.requestPermission();
-  if (perm !== 'granted') return perm === 'denied' ? 'blocked' : 'off';
-  const reg = await navigator.serviceWorker.ready;
-  const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: reg });
-  if (!token) return 'off';
-  await setDoc(doc(db, `users/${uid}/tokens/${token}`), {
-    token, platform: isIOS ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'web', updatedAt: Date.now()
-  });
-  store.set(token);
-  return 'on';
+  let step = 'permission';
+  let reg: ServiceWorkerRegistration | null = null;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return perm === 'denied' ? 'blocked' : 'off';
+
+    step = 'service worker';
+    reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('service worker not ready after 10s')), 10_000))
+    ]);
+
+    // Ask the browser's own push service first, so a missing one shows up clearly.
+    step = 'browser push subscribe';
+    const existing = await reg.pushManager.getSubscription();
+    if (!existing) {
+      await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToBytes(vapidKey) as BufferSource });
+    }
+
+    step = 'Firebase token';
+    const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: reg });
+    if (!token) throw new Error('empty token');
+
+    step = 'save token';
+    await setDoc(doc(db, `users/${uid}/tokens/${token}`), {
+      token, platform: isIOS ? 'ios' : /Android/.test(navigator.userAgent) ? 'android' : 'web', updatedAt: Date.now()
+    });
+    store.set(token);
+    return 'on';
+  } catch (e) {
+    console.error(`push failed at "${step}"`, e);
+    lastPushFailure = { step, error: errText(e), env: pushEnvironment(reg) };
+    return 'push-failed';
+  }
 }
 
 export async function disablePush(uid: string): Promise<PushStatus> {

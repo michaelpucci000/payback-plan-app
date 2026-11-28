@@ -5,7 +5,7 @@ import {
 } from '../shared/plan';
 import { joinPlan, sendTestPush, signIn, signOutUser, watchAuth } from './firebase';
 import { Data, HistoryEvent, Member, Role, addEntry, editEntry, importEntries, setDeleted, setEndDate, subscribe } from './store';
-import { PushStatus, disablePush, enablePush, isIOS, isStandalone, listenForeground, pushStatus, registerServiceWorker } from './push';
+import { PushStatus, disablePush, enablePush, isIOS, isStandalone, lastPushFailure, listenForeground, pushStatus, registerServiceWorker } from './push';
 import { SheetRow, parseSheetCsv, toCsv } from './csv';
 import { icon } from './icons';
 
@@ -80,7 +80,7 @@ const members = (): Record<string, Member> => S.data?.plan?.members || {};
 const me = (): Member | undefined => members()[uid()];
 const myRole = (): Role => me()?.role || 'borrower';
 const otherUid = () => Object.keys(members()).find((k) => k !== uid());
-const otherName = () => { const o = otherUid(); return o ? members()[o].name : myRole() === 'lender' ? 'They' : 'They'; };
+const otherName = () => { const o = otherUid(); return o ? members()[o].name : myRole() === 'lender' ? 'She' : 'They'; };
 const nameOf = (id?: string) => (id && members()[id]?.name) || 'Someone';
 const who = (id?: string) => (id === uid() ? 'You' : nameOf(id));
 const byLine = (id?: string) => (id === uid() ? 'you' : nameOf(id));
@@ -296,24 +296,27 @@ function activityView(entries: Entry[]): string {
 function settingsView(): string {
   const lender = myRole() === 'lender';
   const plan = S.data?.plan;
-  const title = lender ? `When ${otherName()} logs a payment` : 'Month-end reminder';
+  const title = lender ? `When ${otherUid() ? otherName() : 'she'} logs a payment` : 'Month-end reminder';
   const sub: Record<PushStatus, string> = {
     checking: 'Checking…',
     on: lender ? 'On for this phone. Payoff date changes too.' : 'On for this phone. 5 days before month end at 6 PM, only if the goal is not met.',
     off: lender ? 'A push with the amount and what is left' : '5 days before month end at 6 PM, only if the goal is not met',
     blocked: 'Blocked in your phone settings. Allow notifications for this app, then try again.',
     'needs-install': 'Add Payback Plan to your Home Screen first.',
-    unsupported: 'Not available in this browser.'
+    unsupported: 'Not available in this browser.',
+    'push-failed': 'This browser couldn\'t set up notifications. Details below.'
   };
   const pushOn = S.push === 'on';
-  const canToggle = S.push === 'on' || S.push === 'off' || S.push === 'needs-install';
-  const install = !isStandalone ? `<div class="set-row"><span class="t"><b>Install the app</b><span>${isIOS ? 'Share, then Add to Home Screen' : 'Adds it to your home screen'}</span></span>
+  const canToggle = S.push === 'on' || S.push === 'off' || S.push === 'needs-install' || S.push === 'push-failed';
+  const fail = S.push === 'push-failed' ? lastPushFailure : null;
+  const install = !isStandalone ? `<div class="set-row"><span class="t"><b>Install the app</b><span>${isIOS ? 'In Safari or Chrome: Share, then Add to Home Screen' : 'Adds it to your home screen'}</span></span>
       <button class="ghost-btn" data-act="install">${S.installEvent ? 'Install' : 'How'}</button></div>` : '';
   const themes: Theme[] = ['system', 'light', 'dark'];
   return `<h1>Settings</h1>
     <section class="set"><h2 class="label">Notifications</h2>
       <div class="set-row"><span class="t"><b>${esc(title)}</b><span>${esc(sub[S.push])}</span></span>
         <button class="switch" role="switch" aria-checked="${pushOn}" aria-label="${esc(title)}" data-act="push" ${canToggle ? '' : 'disabled'}><i></i></button></div>
+      ${fail ? `<div class="banner" style="margin:0 0 10px;font-size:13px;overflow-wrap:anywhere"><b>Failed at:</b> ${esc(fail.step)}<br><b>Error:</b> ${esc(fail.error)}<br><b>Browser:</b> ${esc(fail.env)}</div>` : ''}
       ${pushOn ? '<div class="set-row"><span>Send a test notification</span><button class="ghost-btn" data-act="testpush">Send</button></div>' : ''}
       ${install}
     </section>
@@ -382,8 +385,8 @@ function payoffSheet(sh: Extract<Sheet, { type: 'payoff' }>): string {
 
 function installSheet(): string {
   const steps = isIOS
-    ? '<li>Open this page in Safari.</li><li>Tap the Share button.</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open Payback Plan from your Home Screen and turn on notifications in Settings.</li>'
-    : '<li>Open this page in Chrome.</li><li>Tap the ⋮ menu.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Open Payback Plan from your home screen.</li>';
+    ? '<li>Open this page in Safari or Chrome.</li><li>Tap the Share button (in Chrome it is at the top right).</li><li>Tap <b>Add to Home Screen</b>, then <b>Add</b>.</li><li>Open Payback Plan from your Home Screen and turn on notifications in Settings.</li>'
+    : '<li>Open this page in your browser.</li><li>Open the browser menu (usually ⋮ or ☰).</li><li>Tap <b>Install app</b> or <b>Add to Home screen</b>.</li><li>Open Payback Plan from your home screen.</li>';
   return `<div class="row"><h2 id="sheetH">Add to Home Screen</h2><button class="close" data-act="close" aria-label="Close">${icon('x', 18)}</button></div>
     <p class="note">${isIOS ? 'iPhone only sends notifications to web apps that are on the Home Screen.' : 'It opens full screen, like any other app.'}</p>
     <ol class="steps">${steps}</ol>
@@ -501,6 +504,7 @@ async function togglePush() {
   try {
     S.push = was === 'on' ? await disablePush(uid()) : await enablePush(uid());
     if (S.push === 'on') flash('Notifications are on for this phone');
+    else if (S.push === 'push-failed') flash('Notifications could not be turned on. See the details in Settings.');
   } catch (e) {
     console.error(e);
     S.push = await pushStatus();
