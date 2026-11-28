@@ -74,7 +74,8 @@ describe('buildSchedule', () => {
   it('runs from the first entry to the payoff month and adds up to the balance', () => {
     const s = summarize(sample, '2027-06', '2026-11-28');
     const rows = buildSchedule(sample, s);
-    expect(rows[0].label).toBe('Jun 2026');
+    expect(rows[0].label).toBe('Oct 2026');
+    expect(rows[0].paid).toBe(31000);
     expect(rows.at(-1)!.isEnd).toBe(true);
     expect(rows.find((r) => r.isNow)!.goal).toBe(34250);
     const futureGoals = rows.filter((r) => r.index > s.now).reduce((a, r) => a + (r.goal || 0), 0);

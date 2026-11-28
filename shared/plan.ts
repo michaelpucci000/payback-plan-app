@@ -4,6 +4,9 @@
 
 export const TZ = 'America/Chicago';
 
+/** The Schedule tab starts here; earlier months still count toward the totals. */
+export const SCHEDULE_START = '2026-10';
+
 export type Kind = 'debt' | 'payment';
 
 export interface Entry {
@@ -147,7 +150,7 @@ export function summarize(all: Entry[], endDate: string | null | undefined, toda
   return s;
 }
 
-/** One row per month from the first entry (or today) through the payoff month. */
+/** One row per month from SCHEDULE_START (or the first entry, if later) through the payoff month. */
 export function buildSchedule(all: Entry[], s: Summary): ScheduleRow[] {
   const entries = live(all);
   if (!entries.length) return [];
@@ -158,6 +161,7 @@ export function buildSchedule(all: Entry[], s: Summary): ScheduleRow[] {
     first = Math.min(first, i);
     if (e.kind === 'payment') paidBy[i] = (paidBy[i] || 0) + e.cents;
   }
+  first = Math.min(Math.max(first, monthIndex(SCHEDULE_START)), s.now);
   const last = s.end != null ? Math.max(s.end, s.now) : s.now;
   const planned = s.status === 'active';
   const rows: ScheduleRow[] = [];
