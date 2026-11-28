@@ -1,0 +1,71 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function planDoc() { return get(/databases/$(database)/documents/plans/main); }
+    function isMember() { return signedIn() && request.auth.uid in planDoc().data.members; }
+
+    function daysIn(y, m) {
+      return m == 2 ? ((y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 29 : 28)
+                    : (m in [4, 6, 9, 11] ? 30 : 31);
+    }
+    function validDate(s) {
+      return s is string
+        && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && int(s.split('-')[2]) <= daysIn(int(s.split('-')[0]), int(s.split('-')[1]));
+    }
+    function validMonth(s) { return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])$'); }
+
+    function validEntry(d) {
+      return d.kind in ['debt', 'payment']
+        && d.cents is int && d.cents > 0 && d.cents <= 100000000
+        && validDate(d.date)
+        && d.note is string && d.note.size() <= 80
+        && d.deleted is bool;
+    }
+
+    match /plans/main {
+      allow read: if isMember();
+      // Clients may only move the payoff date. Membership is managed by the join function.
+      allow update: if isMember()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endDate', 'endDateUpdatedBy', 'endDateUpdatedAt'])
+        && validMonth(request.resource.data.endDate)
+        && request.resource.data.endDateUpdatedBy == request.auth.uid
+        && request.resource.data.endDateUpdatedAt == request.time;
+      allow create, delete: if false;
+
+      match /entries/{entryId} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['kind', 'cents', 'date', 'note', 'deleted', 'imported', 'createdBy', 'createdAt', 'updatedBy', 'updatedAt'])
+          && (!('imported' in request.resource.data) || request.resource.data.imported is bool)
+          && validEntry(request.resource.data)
+          && request.resource.data.deleted == false
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+        // Edits, soft deletes and restores. Who created it and when never changes.
+        allow update: if isMember()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['kind', 'cents', 'date', 'note', 'deleted', 'updatedBy', 'updatedAt'])
+          && validEntry(request.resource.data)
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+
+      match /history/{eventId} {
+        allow read: if isMember();
+        allow write: if false;
+      }
+    }
+
+    match /users/{uid}/tokens/{token} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+        && request.resource.data.token == token;
+    }
+  }
+}

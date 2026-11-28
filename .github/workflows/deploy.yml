@@ -1,0 +1,54 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm ci
+      - run: npm ci --prefix functions
+      - run: npm test
+      - run: npm test --prefix functions
+      - run: npm run test:rules
+      - run: npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ci
+          VITE_FIREBASE_PROJECT_ID: ci
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.FIREBASE_PROJECT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm ci --prefix functions
+      - name: Write the app config (public values) and the private function settings
+        env:
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+          WEB_CONFIG: ${{ vars.FIREBASE_WEB_CONFIG }}
+          LENDER_EMAIL: ${{ secrets.LENDER_EMAIL }}
+          BORROWER_EMAIL: ${{ secrets.BORROWER_EMAIL }}
+        run: |
+          printf '%s\n' "$WEB_CONFIG" > .env.production
+          printf 'LENDER_EMAIL=%s\nBORROWER_EMAIL=%s\nAPP_URL=https://%s.firebaseapp.com\n' "$LENDER_EMAIL" "$BORROWER_EMAIL" "$PROJECT" > "functions/.env.$PROJECT"
+      - run: npm run build
+      - name: Deploy hosting, rules and functions
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          printf '%s' "$GOOGLE_APPLICATION_CREDENTIALS_JSON" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx firebase deploy --project "$PROJECT" --only hosting,firestore,functions --non-interactive --force

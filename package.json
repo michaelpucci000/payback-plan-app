@@ -1,0 +1,29 @@
+{
+  "name": "payback-plan",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run tests/unit",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-payback \"vitest run tests/rules\"",
+    "emulators": "firebase emulators:start --project demo-payback",
+    "typecheck": "tsc --noEmit",
+    "e2e": "npm run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-payback \"concurrently -k -s first \\\"vite --port 5173 --strictPort\\\" \\\"wait-on http://localhost:5173 && node tests/e2e/app.e2e.mjs\\\"\"",
+    "build:functions": "npm --prefix functions run build",
+    "dev:all": "npm run build:functions && firebase emulators:exec --only auth,firestore,functions --project demo-payback \"vite --port 5173\""
+  },
+  "dependencies": {
+    "firebase": "^11.10.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "concurrently": "^9.2.5",
+    "firebase-tools": "^14.27.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6",
+    "vitest": "^3.2.7",
+    "wait-on": "^8.0.5"
+  }
+}

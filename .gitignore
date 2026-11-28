@@ -1,0 +1,12 @@
+node_modules/
+dist/
+functions/lib/
+functions/node_modules/
+.firebase/
+*.log
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.env.local
+service-account*.json
+test-results/
